@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#05060f">
+<title>BioNave — Viagem pelo Microcosmo</title>
+<style>
+  :root{--fonte:"Baloo 2","Comic Sans MS","Segoe UI Rounded","Nunito",system-ui,sans-serif;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05060f;color:#fff;
+    font-family:var(--fonte);user-select:none;touch-action:none;}
+  #app{position:fixed;inset:0;} canvas{display:block;}
+
+  /* mira (não-VR) */
+  #reticle{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:30px;height:30px;pointer-events:none;z-index:30;}
+  #reticle circle.dot{fill:#ffdd00;} #reticle circle.ring{stroke:#fff;stroke-width:2;fill:none;
+    opacity:.5;stroke-dasharray:110;stroke-dashoffset:110;}
+  body.vr #reticle{display:none;}
+
+  /* HUD topo (não-VR) */
+  .hud{position:fixed;z-index:20;pointer-events:none;}
+  body.vr .hud{display:none;}
+  #hud-tl{top:12px;left:12px;} #hud-tr{top:12px;right:12px;text-align:right;}
+  .glass{background:rgba(10,10,26,.5);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);
+    border-radius:16px;padding:8px 13px;}
+  #mundoNome{font-size:16px;font-weight:800;} #alvoNome{font-size:14px;opacity:.85;margin-top:3px;}
+  #estrelas{font-size:17px;font-weight:800;margin-top:4px;}
+  #vel{font-size:13px;opacity:.8;} #speedbar{width:110px;height:8px;border-radius:6px;
+    background:rgba(255,255,255,.15);overflow:hidden;margin-top:4px;}
+  #speedfill{height:100%;width:0%;background:linear-gradient(90deg,#5cf0c8,#ffdd00,#ff6ec7);}
+
+  /* joystick + botões (mobile não-VR) */
+  #controls{position:fixed;inset:0;z-index:22;pointer-events:none;}
+  body.vr #controls{display:none;}
+  #joy{position:absolute;left:20px;bottom:26px;width:120px;height:120px;border-radius:50%;
+    background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);pointer-events:auto;}
+  #stick{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;
+    background:rgba(255,221,0,.85);box-shadow:0 3px 10px rgba(0,0,0,.4);}
+  #rbtns{position:absolute;right:18px;bottom:26px;display:flex;flex-direction:column;gap:12px;pointer-events:auto;}
+  .rbtn{width:62px;height:62px;border-radius:50%;border:none;font-size:24px;color:#241035;
+    background:#8affd6;box-shadow:0 4px 0 rgba(0,0,0,.25);cursor:pointer;}
+  .rbtn:active{transform:translateY(3px);}
+  #topbtns{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto;}
+  .tbtn{border:none;border-radius:14px;padding:9px 13px;font-family:var(--fonte);font-weight:800;
+    font-size:14px;color:#241035;background:#ffe08a;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.2);}
+  .tbtn:active{transform:translateY(2px);} .tbtn.vr{background:#ff9ad2;}
+  #tourHint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:40;display:none;
+    background:rgba(10,10,26,.62);border:1px solid rgba(255,255,255,.2);border-radius:16px;
+    padding:9px 16px;font-weight:700;font-size:14px;pointer-events:none;text-align:center;}
+  body.vr #tourHint{display:none!important;}
+  body.tour #reticle,body.tour #joy,body.tour #rbtns{display:none;}
+
+  /* overlays */
+  .overlay{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+    padding:16px;background:rgba(4,4,14,.8);backdrop-filter:blur(4px);}
+  .overlay.show{display:flex;}
+  .panel{width:min(560px,95vw);max-height:92vh;overflow:auto;border-radius:26px;padding:22px;
+    background:linear-gradient(160deg,#141433,#26123f);border:2px solid rgba(255,255,255,.2);text-align:center;}
+  h1.logo{font-size:30px;margin:.1em;background:linear-gradient(90deg,#5cf0c8,#ffdd00,#ff6ec7,#7cc9ff);
+    -webkit-background-clip:text;background-clip:text;color:transparent;cursor:pointer;}
+  .sub{opacity:.8;font-size:15px;margin-bottom:14px;}
+  .worlds{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:6px 0;}
+  .world{cursor:pointer;border-radius:20px;padding:16px 10px;border:2px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.05);transition:transform .1s;}
+  .world:active{transform:scale(.96);} .world .ic{font-size:40px;display:block;}
+  .world b{display:block;font-size:17px;margin-top:6px;} .world small{opacity:.7;font-size:12px;}
+  .pbtn{border:none;cursor:pointer;font-family:var(--fonte);font-weight:800;font-size:17px;color:#241035;
+    border-radius:16px;padding:13px 18px;background:#ffe08a;box-shadow:0 4px 0 rgba(0,0,0,.2);margin:6px;}
+  .pbtn.sec{background:#8affd6;} .pbtn.big{display:block;width:100%;}
+  .note{font-size:12px;opacity:.65;margin-top:12px;line-height:1.4;}
+
+  /* cartão organela (não-VR) */
+  #card .panel{text-align:left;}
+  #card .emoji{font-size:52px;text-align:center;display:block;}
+  #card h2{text-align:center;margin:4px 0;} #card .en{text-align:center;opacity:.65;font-size:13px;margin-bottom:12px;}
+  #card p{font-size:16px;line-height:1.45;} #card .fato{background:rgba(255,221,0,.13);
+    border-left:4px solid #ffdd00;border-radius:10px;padding:10px 12px;font-size:15px;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="reticle"><svg viewBox="0 0 30 30" width="30" height="30">
+  <circle class="ring" cx="15" cy="15" r="13"/><circle class="dot" cx="15" cy="15" r="2.5"/></svg></div>
+
+<div id="hud-tl" class="hud"><div class="glass">
+  <div id="mundoNome">🔬 Célula</div><div id="alvoNome">Pilotando…</div>
+  <div id="estrelas">⭐ 0/0</div></div></div>
+<div id="hud-tr" class="hud"><div class="glass">
+  <div id="vel">🚀 velocidade</div><div id="speedbar"><div id="speedfill"></div></div></div></div>
+
+<div id="tourHint">🎬 Passeio guiado — toque na tela para assumir o controle</div>
+<div id="controls">
+  <div id="topbtns">
+    <button class="tbtn" id="btnWorlds">🌍 Mundos</button>
+    <button class="tbtn" id="btnTour">🎬 Passeio</button>
+    <button class="tbtn vr" id="btnVR">🥽 VR</button>
+  </div>
+  <div id="joy"><div id="stick"></div></div>
+  <div id="rbtns">
+    <button class="rbtn" id="up">⬆️</button>
+    <button class="rbtn" id="down">⬇️</button>
+  </div>
+</div>
+
+<!-- Menu de mundos -->
+<div class="overlay show" id="start"><div class="panel">
+  <h1 class="logo" id="logo">🚀 BioNave</h1>
+  <div class="sub">Pilote uma nanonave e viaje pelo microcosmo. Escolha um mundo:</div>
+  <div class="worlds">
+    <div class="world" data-m="celula"><span class="ic">🔬</span><b>Célula</b><small>eucariótica</small></div>
+    <div class="world" data-m="sangue"><span class="ic">❤️</span><b>Órgão</b><small>corrente sanguínea</small></div>
+    <div class="world" data-m="virus"><span class="ic">🦠</span><b>Vírus</b><small>coronavírus</small></div>
+    <div class="world" data-m="bacteria"><span class="ic">🧫</span><b>Bactéria</b><small>bacilo</small></div>
+  </div>
+  <button class="pbtn sec" id="ageBtn">🌱 Modo: Explorador</button>
+  <button class="pbtn" id="guidedToggle">🎬 Passeio guiado: Desligado</button>
+  <p class="note">🎮 Toque num mundo para começar. No celular use o <b>joystick</b> para voar e mova o aparelho para olhar.
+     No computador use <b>W A S D</b> + mouse. Toque numa estrutura para conhecê-la.<br>
+     🥽 No modo VR você pilota olhando e a nave cruza sozinha — olhe para o painel <b>IR/PARAR</b>.</p>
+</div></div>
+
+<!-- Cartão -->
+<div class="overlay" id="card"><div class="panel">
+  <span class="emoji" id="cE">🔬</span><h2 id="cN">—</h2><div class="en" id="cEn">—</div>
+  <p id="cF">—</p><div class="fato" id="cFa">—</div>
+  <button class="pbtn big" id="cClose">Continuar viagem 🚀</button>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s), TAU=Math.PI*2;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const state={modo:'kid',vr:false,mundo:null,som:true,iod:0.064,
+  explored:{},cruise:false,started:false};
+
+/* ============ TEXTURAS PROCEDURAIS ============ */
+function cv(size){const c=document.createElement('canvas');c.width=c.height=size;return c;}
+function toTex(canvas,rep){const t=new THREE.CanvasTexture(canvas);
+  if(rep){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);}return t;}
+function noiseTex(size,base,amp,rep){const c=cv(size),x=c.getContext('2d');
+  x.fillStyle=base;x.fillRect(0,0,size,size);const img=x.getImageData(0,0,size,size),d=img.data;
+  for(let i=0;i<d.length;i+=4){const n=(Math.random()-0.5)*amp;d[i]+=n;d[i+1]+=n;d[i+2]+=n;}
+  x.putImageData(img,0,0);return toTex(c,rep);}
+function membraneTex(){const s=256,c=cv(s),x=c.getContext('2d');
+  x.fillStyle='#3a2a5e';x.fillRect(0,0,s,s);
+  for(let row=0;row<2;row++){const y=row===0?70:186, dir=row===0?1:-1;
+    for(let i=0;i<16;i++){const px=i*16+8;
+      x.fillStyle='#ffd36e';x.beginPath();x.arc(px,y,7,0,TAU);x.fill();      // cabeça polar
+      x.strokeStyle='#c98bff';x.lineWidth=3;x.beginPath();x.moveTo(px,y);
+      x.lineTo(px-4,y+dir*34);x.moveTo(px,y);x.lineTo(px+4,y+dir*34);x.stroke();} } // caudas
+  return toTex(c,3);}
+function cristaeTex(){const s=256,c=cv(s),x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,0,s);g.addColorStop(0,'#ff8a3c');g.addColorStop(1,'#c85018');
+  x.fillStyle=g;x.fillRect(0,0,s,s);x.strokeStyle='rgba(90,20,0,.75)';x.lineWidth=6;
+  for(let i=0;i<9;i++){const y=i*30+14;x.beginPath();x.moveTo(0,y);
+    for(let px=0;px<=s;px+=16)x.lineTo(px,y+Math.sin(px*0.08)*10);x.stroke();}
+  return toTex(c,2);}
+function chromatinTex(){const s=256,c=cv(s),x=c.getContext('2d');
+  x.fillStyle='#f4c96a';x.fillRect(0,0,s,s);
+  for(let i=0;i<160;i++){x.strokeStyle=`rgba(150,90,30,${0.15+Math.random()*0.3})`;x.lineWidth=2+Math.random()*3;
+    x.beginPath();const sx=Math.random()*s,sy=Math.random()*s;x.moveTo(sx,sy);
+    x.bezierCurveTo(sx+40,sy+30,sx-20,sy+60,sx+30,sy+80);x.stroke();}
+  return toTex(c,1);}
+function capsidTex(){const s=256,c=cv(s),x=c.getContext('2d');
+  x.fillStyle='#6a3aa0';x.fillRect(0,0,s,s);x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=2;
+  const r=22;for(let ry=0;ry<8;ry++)for(let rx=0;rx<8;rx++){const cx=rx*34+(ry%2?17:0),cy=ry*30+16;
+    x.beginPath();for(let k=0;k<6;k++){const a=k/6*TAU+Math.PI/6;
+      const px=cx+Math.cos(a)*r*0.5,py=cy+Math.sin(a)*r*0.5;k?x.lineTo(px,py):x.moveTo(px,py);}x.closePath();x.stroke();}
+  return toTex(c,2);}
+function wallTex(){const s=256,c=cv(s),x=c.getContext('2d');
+  x.fillStyle='#2f8f5c';x.fillRect(0,0,s,s);
+  for(let ry=0;ry<10;ry++)for(let rx=0;rx<10;rx++){x.fillStyle=`rgba(180,255,200,${0.08+Math.random()*0.12})`;
+    x.fillRect(rx*26+(ry%2?13:0),ry*26,22,22);}
+  x.strokeStyle='rgba(20,80,40,.5)';x.lineWidth=2;
+  for(let i=0;i<=10;i++){x.beginPath();x.moveTo(0,i*26);x.lineTo(s,i*26);x.stroke();}
+  return toTex(c,3);}
+function bloodPlasmaTex(){return noiseTex(128,'#c0303a',26,4);}
+
+/* ============ THREE BASE ============ */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);
+$('#app').appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.05,400);
+const camL=new THREE.PerspectiveCamera(92,1,0.05,400),camR=new THREE.PerspectiveCamera(92,1,0.05,400);
+const rig=new THREE.Object3D();rig.add(camera);rig.add(camL);rig.add(camR);scene.add(rig);
+
+/* luzes fixas + farol da nave */
+const amb=new THREE.AmbientLight(0xffffff,0.62);scene.add(amb);
+const key=new THREE.DirectionalLight(0xffffff,0.75);key.position.set(6,10,6);scene.add(key);
+const fill=new THREE.DirectionalLight(0x99bbff,0.35);fill.position.set(-8,-6,-4);scene.add(fill);
+const headlight=new THREE.PointLight(0xffffff,2.2,150,1.1);rig.add(headlight);
+
+/* céu / fundo por mundo */
+let sky;
+function setSky(top,bot,fogC,fogD){
+  if(sky){scene.remove(sky);sky.geometry.dispose();sky.material.dispose();}
+  const m=new THREE.ShaderMaterial({side:THREE.BackSide,uniforms:{
+    top:{value:new THREE.Color(top)},bot:{value:new THREE.Color(bot)}},
+    vertexShader:`varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform vec3 top;uniform vec3 bot;varying vec3 p;void main(){float h=normalize(p).y*.5+.5;gl_FragColor=vec4(mix(bot,top,h),1.);}`});
+  sky=new THREE.Mesh(new THREE.SphereGeometry(200,32,32),m);scene.add(sky);
+  scene.fog=new THREE.FogExp2(fogC,fogD);
+}
+
+/* partículas ambiente (poeira/plasma) */
+let dust,dustVel;
+function makeDust(color,count,spread){
+  if(dust){scene.remove(dust);dust.geometry.dispose();dust.material.dispose();}
+  const pos=new Float32Array(count*3);dustVel=new Float32Array(count*3);
+  for(let i=0;i<count*3;i++){pos[i]=(Math.random()-.5)*spread;dustVel[i]=(Math.random()-.5)*0.02;}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  dust=new THREE.Points(g,new THREE.PointsMaterial({color,size:0.4,transparent:true,opacity:.4,
+    blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(dust);
+}
+
+/* ============ SELEÇÃO / LANDMARKS ============ */
+let selectable=[],modeGroup=null;
+function addLM(mesh,info){mesh.userData.info=info;selectable.push(mesh);}
+function stdMat(opt){return new THREE.MeshStandardMaterial(Object.assign({roughness:.7,metalness:.05},opt));}
+function glowMat(color,inten){return new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:inten||.4,roughness:.5});}
+
+/* ============ MUNDOS ============ */
+const WORLDS={
+ celula:{nome:'🔬 Célula',sky:['#2a0a3e','#0a0e27','#140a24',0.0055],dust:['#7cc9ff',500,90],
+   speed:14,build:buildCelula},
+ sangue:{nome:'❤️ Corrente Sanguínea',sky:['#5a0a12','#1a0206','#2a0308',0.011],dust:['#ff6a6a',400,70],
+   speed:16,build:buildSangue},
+ virus:{nome:'🦠 Vírus',sky:['#0a2a2e','#050f14','#08202a',0.0075],dust:['#8affd6',350,80],
+   speed:12,build:buildVirus},
+ bacteria:{nome:'🧫 Bactéria',sky:['#0a2e1a','#04120a','#08281a',0.0075],dust:['#aaffcc',400,80],
+   speed:13,build:buildBacteria},
+};
+
+function buildCelula(g){
+  const memTex=membraneTex();
+  // Núcleo
+  const nuc=new THREE.Mesh(new THREE.SphereGeometry(6,40,40),
+    stdMat({map:chromatinTex(),emissive:0x5a2a80,emissiveIntensity:.35,roughness:.6}));
+  g.add(nuc);addLM(nuc,{id:'nucleo',emoji:'👑',nome:'Núcleo',en:'Nucleus',apelido:'O Rei da Célula',
+    kid:'Sou o chefe da célula! Guardo o livro de instruções (o DNA) e mando em tudo.',
+    sci:'Centro de controle: contém o DNA e coordena o metabolismo e a reprodução celular.',
+    fato:'Esticado, o DNA de uma célula humana teria cerca de 2 metros!'});
+  g.add(new THREE.PointLight(0x9b6bff,1,50));
+  // Mitocôndrias
+  for(let i=0;i<4;i++){const a=i/4*TAU;const m=new THREE.Group();
+    m.position.set(Math.cos(a)*18,Math.sin(a)*6,Math.sin(a)*18);
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,4.2,20),
+      stdMat({map:cristaeTex(),emissive:0xff6a1c,emissiveIntensity:.3}));
+    b.rotation.z=Math.PI/2;m.add(b);
+    [-2.1,2.1].forEach(x=>{const c=new THREE.Mesh(new THREE.SphereGeometry(1.6,18,18),
+      stdMat({color:0xff8a3c,emissive:0xff6a1c,emissiveIntensity:.3}));c.position.x=x;m.add(c);});
+    m.add(new THREE.PointLight(0xff9a3c,.5,22));g.add(m);addLM(b,{id:'mito',emoji:'🔥',
+      nome:'Mitocôndria',en:'Mitochondria',apelido:'A Usina de Energia',
+      kid:'Transformamos a comida em pilhas de energia (ATP) para a célula!',
+      sci:'Realiza a respiração celular, produzindo ATP. As dobras internas (cristas) aumentam a área.',
+      fato:'Ela tem DNA próprio, herdado só da sua mãe!'});}
+  // Retículo endoplasmático
+  const re=new THREE.Group();re.position.set(26,0,4);
+  for(let i=0;i<10;i++){const t=new THREE.Mesh(new THREE.TorusGeometry(2+i*.5,.35,8,26),
+    stdMat({color:0x5cf0c8,emissive:0x2fae8e,emissiveIntensity:.3,roughness:.5}));
+    t.rotation.x=i*.5;t.rotation.y=i*.3;re.add(t);}g.add(re);
+  addLM(re.children[4],{id:'re',emoji:'🛣️',nome:'Retículo Endoplasmático',en:'ER',apelido:'A Estrada',
+    kid:'Sou uma estrada de túneis que transporta as proteínas pela célula.',
+    sci:'Rede de membranas que sintetiza proteínas (rugoso) e lipídios (liso) e os transporta.',
+    fato:'Desenrolado, cobriria uma área muito maior que a própria célula!'});
+  // Ribossomos
+  for(let i=0;i<16;i++){const s=new THREE.Mesh(new THREE.SphereGeometry(.6,12,12),glowMat(0xffe08a,.5));
+    const a=i/16*TAU;s.position.set(26+Math.cos(a)*7,Math.sin(a*2)*3,4+Math.sin(a)*7);
+    s.userData.orbit={a,r:7,bx:26,bz:4,sp:.4};g.add(s);
+    if(i===0)addLM(s,{id:'ribo',emoji:'🔧',nome:'Ribossomo',en:'Ribosome',apelido:'O Construtor',
+      kid:'Somos os construtores! Montamos as proteínas como blocos de montar.',
+      sci:'Traduzem o RNA mensageiro, ligando aminoácidos para formar proteínas.',
+      fato:'Uma célula pode ter milhões deles trabalhando ao mesmo tempo!'});}
+  // Golgi
+  const gol=new THREE.Group();gol.position.set(-24,2,-6);
+  for(let i=0;i<6;i++){const d=new THREE.Mesh(new THREE.TorusGeometry(3.2-i*.25,.7,8,26),
+    stdMat({color:0xff6ec7,emissive:0xd13aa0,emissiveIntensity:.3,roughness:.5}));
+    d.position.y=i*1.2-3;d.rotation.x=Math.PI/2;gol.add(d);}g.add(gol);
+  addLM(gol.children[2],{id:'golgi',emoji:'📦',nome:'Complexo de Golgi',en:'Golgi',apelido:'O Correio',
+    kid:'Sou o correio! Empacoto as proteínas e envio pro lugar certo.',
+    sci:'Modifica, empacota e endereça proteínas e lipídios em vesículas.',
+    fato:'Foi descoberto por Camillo Golgi em 1898.'});
+  // Lisossomos
+  [[-18,10,10],[16,-12,-12],[-12,-10,18]].forEach(p=>{const s=new THREE.Mesh(new THREE.SphereGeometry(2,20,20),
+    glowMat(0xff5c72,.35));s.position.set(...p);g.add(s);addLM(s,{id:'liso',emoji:'🧹',
+    nome:'Lisossomo',en:'Lysosome',apelido:'O Faxineiro',
+    kid:'Sou o faxineiro! Quebro o lixo e reciclo dentro da célula.',
+    sci:'Contêm enzimas digestivas que degradam resíduos e organelas velhas.',
+    fato:'Por dentro é ácido como suco de limão!'});});
+  // Vacúolo
+  const vac=new THREE.Mesh(new THREE.SphereGeometry(4.5,24,24),
+    new THREE.MeshPhysicalMaterial({color:0x7cc9ff,transparent:true,opacity:.35,roughness:0,transmission:.7}));
+  vac.position.set(14,14,-6);g.add(vac);addLM(vac,{id:'vacuolo',emoji:'💧',nome:'Vacúolo',en:'Vacuole',apelido:'O Reservatório',
+    kid:'Sou o reservatório! Guardo água e nutrientes para a célula.',
+    sci:'Vesícula de armazenamento que regula água, nutrientes e pressão interna.',
+    fato:'Nas plantas ele é gigante e deixa a planta durinha!'});
+  // Membrana (casca com textura de bicamada)
+  const mem=new THREE.Mesh(new THREE.SphereGeometry(60,48,48),
+    new THREE.MeshStandardMaterial({map:memTex,side:THREE.BackSide,roughness:.9,
+      emissive:0x2a1a4a,emissiveIntensity:.3}));
+  g.add(mem);
+  const door=new THREE.Mesh(new THREE.SphereGeometry(3,20,20),glowMat(0xb98cff,.5));
+  door.position.set(0,0,-56);g.add(door);addLM(door,{id:'membrana',emoji:'🚪',
+    nome:'Membrana Plasmática',en:'Cell membrane',apelido:'O Porteiro',
+    kid:'Sou o porteiro! Fico na borda e decido o que entra e sai da célula.',
+    sci:'Bicamada lipídica (cabeças + caudas) que controla seletivamente o transporte.',
+    fato:'Ela é feita de gordura e "flutua" como um líquido: o mosaico fluido!'});
+  return 62;
+}
+
+function buildSangue(g){
+  // vaso (túnel) — cilindro grande texturizado por dentro
+  const tube=new THREE.Mesh(new THREE.CylinderGeometry(30,30,220,40,1,true),
+    new THREE.MeshStandardMaterial({map:noiseTex(256,'#8a2530',30,6),side:THREE.BackSide,roughness:.85,
+      emissive:0x3a0810,emissiveIntensity:.3}));
+  tube.rotation.z=Math.PI/2;g.add(tube);
+  addLM(tube,{id:'endotelio',emoji:'🛣️',
+    nome:'Parede do Vaso',en:'Vessel wall',apelido:'A Estrada',
+    kid:'Sou o túnel por onde o sangue corre pelo corpo inteiro.',
+    sci:'O endotélio reveste os vasos e controla as trocas com os tecidos.',
+    fato:'Todos os seus vasos enfileirados dariam cerca de 2 voltas na Terra!'});
+  // hemácias (disco bicôncavo ~ toro achatado + disco)
+  for(let i=0;i<26;i++){const h=new THREE.Group();
+    h.position.set((Math.random()-.5)*180,(Math.random()-.5)*40,(Math.random()-.5)*40);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(2.2,1.1,10,20),glowMat(0xd63a3a,.3));
+    const disc=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.2,.8,20),glowMat(0xb52a2a,.25));
+    disc.rotation.x=Math.PI/2;h.add(ring);h.add(disc);h.rotation.set(Math.random(),Math.random(),Math.random());
+    h.userData.flow=true;g.add(h);
+    if(i<3)addLM(ring,{id:'hemacia',emoji:'🔴',nome:'Hemácia',en:'Red blood cell',apelido:'A Entregadora de Oxigênio',
+      kid:'Levo o oxigênio dos pulmões para o corpo todo!',
+      sci:'Transporta O₂ pela hemoglobina; o formato de disco bicôncavo aumenta a superfície.',
+      fato:'Você tem cerca de 25 trilhões delas circulando agora!'});}
+  // leucócitos (esferas brancas rugosas)
+  for(let i=0;i<5;i++){const l=new THREE.Mesh(new THREE.SphereGeometry(3.4,20,20),
+    stdMat({map:noiseTex(128,'#eef0ff',18,2),roughness:.6,emissive:0x8888aa,emissiveIntensity:.2}));
+    l.position.set((Math.random()-.5)*180,(Math.random()-.5)*40,(Math.random()-.5)*40);
+    l.userData.flow=true;g.add(l);
+    if(i===0)addLM(l,{id:'leucocito',emoji:'🛡️',nome:'Leucócito',en:'White blood cell',apelido:'O Defensor',
+      kid:'Sou o soldado! Defendo você dos invasores como vírus e bactérias.',
+      sci:'Célula do sistema imune que identifica e combate patógenos.',
+      fato:'Numa infecção, o número deles dispara para lutar!'});}
+  // plaquetas (discos pequenos amarelados)
+  for(let i=0;i<14;i++){const p=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.5,10),glowMat(0xf0d060,.2));
+    p.position.set((Math.random()-.5)*180,(Math.random()-.5)*38,(Math.random()-.5)*38);
+    p.rotation.set(Math.random(),Math.random(),Math.random());p.userData.flow=true;g.add(p);
+    if(i===0)addLM(p,{id:'plaqueta',emoji:'🩹',nome:'Plaqueta',en:'Platelet',apelido:'O Reparador',
+      kid:'Quando você se corta, eu ajudo a tapar o furo!',
+      sci:'Fragmentos celulares que se agregam e formam coágulos, estancando sangramentos.',
+      fato:'Elas vivem só cerca de 10 dias.'});}
+  makeDust(0xff9a9a,500,120);
+  return 100;
+}
+
+function buildVirus(g){
+  const cap=capsidTex();
+  // corpo do vírus
+  const body=new THREE.Mesh(new THREE.SphereGeometry(10,40,40),
+    stdMat({map:cap,color:0x9a6ad6,emissive:0x3a1a6a,emissiveIntensity:.3,roughness:.6}));
+  g.add(body);addLM(body,{id:'capsideo',emoji:'🛡️',nome:'Capsídeo',en:'Capsid',apelido:'A Armadura',
+    kid:'Sou a casca de proteína que protege o vírus por dentro.',
+    sci:'Cápsula proteica que envolve e protege o material genético viral.',
+    fato:'Muitos capsídeos têm formas geométricas perfeitas!'});
+  // envelope translúcido
+  const env=new THREE.Mesh(new THREE.SphereGeometry(11,32,32),
+    new THREE.MeshPhysicalMaterial({color:0x7cc9ff,transparent:true,opacity:.18,roughness:0,transmission:.8}));
+  g.add(env);addLM(env,{id:'envelope',emoji:'🧥',nome:'Envelope',en:'Envelope',apelido:'O Manto',
+    kid:'Sou uma capa de gordura em volta do vírus.',
+    sci:'Membrana lipídica "roubada" da célula hospedeira; nem todo vírus a possui.',
+    fato:'O sabão destrói esse envelope — por isso lavar as mãos funciona tão bem!'});
+  // espículas (spikes)
+  for(let i=0;i<40;i++){const ph=Math.acos(2*(i+.5)/40-1),th=TAU*i*0.618;
+    const dirv=new THREE.Vector3(Math.sin(ph)*Math.cos(th),Math.cos(ph),Math.sin(ph)*Math.sin(th));
+    const sp=new THREE.Group();
+    const stalk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,3,8),glowMat(0xff9a3c,.4));
+    stalk.position.y=1.5;const head=new THREE.Mesh(new THREE.SphereGeometry(.9,14,14),glowMat(0xffb84c,.5));
+    head.position.y=3.3;sp.add(stalk);sp.add(head);
+    sp.position.copy(dirv.clone().multiplyScalar(10));sp.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dirv);
+    g.add(sp);if(i===0)addLM(head,{id:'espicula',emoji:'🔑',nome:'Espícula',en:'Spike',apelido:'A Chave',
+      kid:'Sou a chave que abre a porta da célula para o vírus entrar.',
+      sci:'Proteína de superfície que se liga a receptores da célula hospedeira.',
+      fato:'É o principal alvo de muitas vacinas!'});}
+  // genoma (fita interna)
+  const curve=new THREE.CatmullRomCurve3(Array.from({length:12},(_,i)=>{const a=i/12*TAU*2;
+    return new THREE.Vector3(Math.cos(a)*4,i-6,Math.sin(a)*4);}));
+  const gen=new THREE.Mesh(new THREE.TubeGeometry(curve,80,.5,8),glowMat(0x5cf0c8,.6));
+  g.add(gen);addLM(gen,{id:'genoma',emoji:'📜',nome:'Material Genético',en:'Genome (RNA)',apelido:'O Manual',
+    kid:'Sou as instruções para o vírus fazer cópias de si mesmo.',
+    sci:'RNA (ou DNA) que carrega o código necessário para a replicação viral.',
+    fato:'O vírus não se reproduz sozinho: ele precisa sequestrar uma célula!'});
+  makeDust(0x8affd6,400,90);
+  return 40;
+}
+
+function buildBacteria(g){
+  // corpo (bacilo) — cápsula grande com parede
+  const body=new THREE.Group();
+  const cyl=new THREE.Mesh(new THREE.CylinderGeometry(8,8,26,40,1,true),
+    stdMat({map:wallTex(),color:0x8fe0a0,side:THREE.DoubleSide,roughness:.8,emissive:0x1a5a2e,emissiveIntensity:.25}));
+  cyl.rotation.z=Math.PI/2;body.add(cyl);
+  [-13,13].forEach(x=>{const cap=new THREE.Mesh(new THREE.SphereGeometry(8,32,32),
+    stdMat({map:wallTex(),color:0x8fe0a0,roughness:.8,emissive:0x1a5a2e,emissiveIntensity:.25}));cap.position.x=x;body.add(cap);});
+  g.add(body);
+  addLM(cyl,{id:'parede',emoji:'🧱',nome:'Parede Celular',en:'Cell wall',apelido:'A Muralha',
+    kid:'Sou a muralha rígida que dá forma e protege a bactéria.',
+    sci:'Camada de peptidoglicano que mantém a forma e resiste à pressão interna.',
+    fato:'É o alvo de muitos antibióticos!'});
+  // membrana interna
+  const mem=new THREE.Mesh(new THREE.CylinderGeometry(7,7,25,32,1,true),
+    new THREE.MeshStandardMaterial({map:membraneTex(),color:0xc98bff,side:THREE.BackSide,roughness:.7,emissive:0x3a1a5a,emissiveIntensity:.3}));
+  mem.rotation.z=Math.PI/2;g.add(mem);
+  addLM(mem,{id:'membranaB',emoji:'🚪',nome:'Membrana',en:'Membrane',apelido:'O Porteiro',
+    kid:'Controlo o que entra e sai da bactéria.',
+    sci:'Bicamada lipídica que regula seletivamente o transporte de substâncias.',
+    fato:'É protegida por dentro pela parede celular.'});
+  // nucleoide (DNA circular solto)
+  const curve=new THREE.CatmullRomCurve3(Array.from({length:14},(_,i)=>{const a=i/14*TAU;
+    return new THREE.Vector3(Math.cos(a)*4+Math.sin(a*3)*1.5,Math.sin(a*2)*2,Math.sin(a)*4);}),true);
+  const dna=new THREE.Mesh(new THREE.TubeGeometry(curve,120,.4,8,true),glowMat(0xffcf5c,.6));
+  g.add(dna);addLM(dna,{id:'nucleoide',emoji:'🧬',nome:'Nucleoide',en:'Nucleoid',apelido:'O DNA Solto',
+    kid:'Meu DNA fica soltinho aqui — eu não tenho núcleo!',
+    sci:'Região com o cromossomo circular. Bactérias são procariontes: sem núcleo definido.',
+    fato:'Diferente das suas células, a bactéria não guarda o DNA num núcleo!'});
+  // ribossomos
+  for(let i=0;i<30;i++){const s=new THREE.Mesh(new THREE.SphereGeometry(.5,10,10),glowMat(0xffe08a,.5));
+    s.position.set((Math.random()-.5)*22,(Math.random()-.5)*10,(Math.random()-.5)*10);g.add(s);
+    if(i===0)addLM(s,{id:'ribossomoB',emoji:'🔧',nome:'Ribossomo',en:'Ribosome',apelido:'O Construtor',
+      kid:'Fabrico as proteínas da bactéria!',
+      sci:'Sintetiza proteínas traduzindo o RNA mensageiro.',
+      fato:'Alguns antibióticos travam justamente os ribossomos bacterianos.'});}
+  // plasmídeo (anelzinho de DNA)
+  const pl=new THREE.Mesh(new THREE.TorusGeometry(2,.35,10,24),glowMat(0xff6ec7,.5));
+  pl.position.set(6,4,3);g.add(pl);addLM(pl,{id:'plasmideo',emoji:'➕',nome:'Plasmídeo',en:'Plasmid',apelido:'O Bônus',
+    kid:'Sou um anelzinho de DNA extra dentro da bactéria.',
+    sci:'DNA circular independente; pode carregar genes de resistência a antibióticos.',
+    fato:'Bactérias trocam plasmídeos entre si — assim espalham resistência!'});
+  // flagelo
+  const fcurve=new THREE.CatmullRomCurve3(Array.from({length:20},(_,i)=>
+    new THREE.Vector3(-14-i*1.4,Math.sin(i*0.8)*2.2,Math.cos(i*0.8)*2.2)));
+  const fla=new THREE.Mesh(new THREE.TubeGeometry(fcurve,120,.3,6),glowMat(0x7cffe0,.5));
+  g.add(fla);addLM(fla,{id:'flagelo',emoji:'🌀',nome:'Flagelo',en:'Flagellum',apelido:'O Motor',
+    kid:'Sou o rabinho que gira e faz a bactéria nadar!',
+    sci:'Estrutura rotatória, movida por um "motor" molecular, que impulsiona a locomoção.',
+    fato:'Ele gira como uma hélice — a milhares de rotações por minuto!'});
+  return 30;
+}
+
+/* carregar mundo */
+let worldRadius=62;
+function loadWorld(key){
+  state.mundo=key;const w=WORLDS[key];
+  if(modeGroup){scene.remove(modeGroup);
+    modeGroup.traverse(o=>{if(o.geometry)o.geometry.dispose();
+      if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+        if(m.map)m.map.dispose();m.dispose();});}});}
+  selectable=[];modeGroup=new THREE.Group();scene.add(modeGroup);
+  setSky(w.sky[0],w.sky[1],w.sky[2],w.sky[3]);
+  makeDust(new THREE.Color(w.dust[0]).getHex(),w.dust[1],w.dust[2]);
+  worldRadius=w.build(modeGroup)||62;
+  MAXSPEED=w.speed;
+  if(!state.explored[key])state.explored[key]=new Set();
+  buildMarkers();tour.active=false;document.body.classList.remove('tour');$('#tourHint').style.display='none';
+  rig.position.set(0,0,worldRadius*0.72);vel.set(0,0,0);
+  $('#mundoNome').textContent=w.nome;updateStars();
+}
+function totalLM(){return new Set(selectable.map(o=>o.userData.info.id)).size;}
+function updateStars(){const ex=state.explored[state.mundo]?state.explored[state.mundo].size:0;
+  $('#estrelas').textContent='⭐ '+ex+'/'+totalLM();}
+
+/* ============ MOVIMENTO / NAVE ============ */
+let vel=new THREE.Vector3(),MAXSPEED=14;
+const input={fwd:0,strafe:0,up:0};
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+function readKeys(){input.fwd=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+  input.strafe=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+  input.up=(keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0);}
+
+/* joystick touch */
+const joy=$('#joy'),stick=$('#stick');let joyId=null,joyCX=0,joyCY=0;
+joy.addEventListener('pointerdown',e=>{if(tour.active)stopTour();joyId=e.pointerId;const r=joy.getBoundingClientRect();
+  joyCX=r.left+r.width/2;joyCY=r.top+r.height/2;joy.setPointerCapture(e.pointerId);});
+joy.addEventListener('pointermove',e=>{if(e.pointerId!==joyId)return;
+  let dx=e.clientX-joyCX,dy=e.clientY-joyCY;const d=Math.hypot(dx,dy),max=45;
+  if(d>max){dx*=max/d;dy*=max/d;}stick.style.transform=`translate(${dx}px,${dy}px)`;
+  input.fwd=-dy/max;input.strafe=dx/max;});
+function joyEnd(e){if(e.pointerId!==joyId)return;joyId=null;stick.style.transform='';input.fwd=0;input.strafe=0;}
+joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+$('#up').addEventListener('pointerdown',()=>input.up=1);$('#up').addEventListener('pointerup',()=>input.up=0);
+$('#down').addEventListener('pointerdown',()=>input.up=-1);$('#down').addEventListener('pointerup',()=>input.up=0);
+
+/* ============ OLHAR ============ */
+let yaw=0,pitch=0,deviceQuat=null,useDevice=false,dragging=false,lx=0,ly=0,lookDrag=false;
+const dom=renderer.domElement;
+dom.addEventListener('pointerdown',e=>{dragging=true;lookDrag=false;lx=e.clientX;ly=e.clientY;});
+dom.addEventListener('pointermove',e=>{if(!dragging||useDevice)return;lookDrag=true;
+  yaw-=(e.clientX-lx)*.004;pitch=clamp(pitch-(e.clientY-ly)*.004,-1.4,1.4);lx=e.clientX;ly=e.clientY;});
+addEventListener('pointerup',()=>dragging=false);
+function enableDO(){addEventListener('deviceorientation',e=>{if(e.alpha==null)return;useDevice=true;
+  const z=THREE.MathUtils.degToRad(e.alpha),x=THREE.MathUtils.degToRad(e.beta),y=THREE.MathUtils.degToRad(e.gamma);
+  const cX=Math.cos(x/2),cY=Math.cos(y/2),cZ=Math.cos(z/2),sX=Math.sin(x/2),sY=Math.sin(y/2),sZ=Math.sin(z/2);
+  const q=new THREE.Quaternion(sX*cY*cZ-cX*sY*sZ,cX*sY*cZ+sX*cY*sZ,cX*cY*sZ+sX*sY*cZ,cX*cY*cZ-sX*sY*sZ);
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2));
+  const or=(screen.orientation&&screen.orientation.angle)||0;
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),-THREE.MathUtils.degToRad(or)));
+  deviceQuat=q;},true);}
+function requestMotion(){if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)
+  DeviceOrientationEvent.requestPermission().then(r=>{if(r==='granted')enableDO();}).catch(()=>{});else enableDO();}
+
+/* ============ GAZE + PADS (VR) ============ */
+const raycaster=new THREE.Raycaster();
+const HL=0.7,OPEN=2.2;
+let hovered=null,dwell=0,cardOpen=false,downT=0;
+const domRing=$('#reticle .ring');
+
+/* reticle 3D + HUD 3D + painel 3D + pad IR/PARAR */
+const ret3D=new THREE.Group();
+ret3D.add(new THREE.Mesh(new THREE.RingGeometry(.05,.062,26),
+  new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5,depthTest:false})));
+const retFill=new THREE.Mesh(new THREE.CircleGeometry(.04,20),
+  new THREE.MeshBasicMaterial({color:0xffdd00,transparent:true,opacity:.9,depthTest:false}));
+retFill.scale.setScalar(.001);ret3D.add(retFill);
+ret3D.position.set(0,0,-3);ret3D.renderOrder=999;ret3D.visible=false;rig.add(ret3D);
+
+function canvasPlane(w,h,cw,ch,y,z){const c=cv(2);c.width=cw;c.height=ch;
+  const tex=new THREE.CanvasTexture(c);const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),
+    new THREE.MeshBasicMaterial({map:tex,transparent:true,depthTest:false}));
+  m.position.set(0,y,z);m.renderOrder=998;m.visible=false;rig.add(m);
+  return {mesh:m,ctx:c.getContext('2d'),tex,c};}
+const hud3D=canvasPlane(3.4,1.0,512,150,1.95,-4.6);
+const panel3D=canvasPlane(4.4,3.1,660,470,0,-4.2);panel3D.mesh.renderOrder=1000;
+const pad3D=canvasPlane(1.6,0.8,320,160,-1.35,-3.4);pad3D.mesh.renderOrder=998;
+const padMesh=pad3D.mesh;padMesh.userData.pad='cruise';
+
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function wrap(ctx,t,x,y,mw,lh){const ws=t.split(' ');let ln='',yy=y;
+  for(const w of ws){const test=ln+w+' ';if(ctx.measureText(test).width>mw&&ln){ctx.fillText(ln,x,yy);ln=w+' ';yy+=lh;}else ln=test;}
+  ctx.fillText(ln,x,yy);return yy;}
+let hudHint='Centralize a ⭐ numa estrutura';
+function drawHud3D(){const x=hud3D.ctx;x.clearRect(0,0,512,150);
+  x.fillStyle='rgba(10,10,26,.55)';rr(x,0,0,512,150,24);x.fill();
+  x.textAlign='center';x.fillStyle='#fff';x.font='700 40px "Baloo 2",sans-serif';
+  const ex=state.explored[state.mundo]?state.explored[state.mundo].size:0;
+  x.fillText('⭐ '+ex+'/'+totalLM()+'    🚀 '+Math.round(vel.length()/MAXSPEED*100)+'%',256,54);
+  x.fillStyle='#ffe08a';x.font='600 30px "Baloo 2",sans-serif';x.fillText(hudHint,256,108);
+  hud3D.tex.needsUpdate=true;}
+function drawPad3D(){const x=pad3D.ctx;x.clearRect(0,0,320,160);
+  x.fillStyle=state.cruise?'rgba(255,110,110,.85)':'rgba(90,240,200,.85)';rr(x,0,0,320,160,28);x.fill();
+  x.textAlign='center';x.fillStyle='#241035';x.font='800 60px "Baloo 2",sans-serif';
+  x.fillText(state.cruise?'PARAR':'IR ▶',160,100);pad3D.tex.needsUpdate=true;}
+function drawPanel3D(info){const x=panel3D.ctx;x.clearRect(0,0,660,470);
+  x.fillStyle='rgba(20,16,50,.94)';rr(x,0,0,660,470,32);x.fill();
+  x.strokeStyle='rgba(255,255,255,.25)';x.lineWidth=4;x.stroke();
+  x.textAlign='center';x.font='60px sans-serif';x.fillText(info.emoji,330,80);
+  x.fillStyle='#ffe08a';x.font='800 44px "Baloo 2",sans-serif';
+  x.fillText(state.modo==='kid'?info.apelido:info.nome,330,140);
+  x.textAlign='left';x.fillStyle='#fff';x.font='500 30px "Baloo 2",sans-serif';
+  const yy=wrap(x,state.modo==='kid'?info.kid:info.sci,40,200,580,38);
+  x.fillStyle='#ffdd00';x.font='600 27px "Baloo 2",sans-serif';wrap(x,'💡 '+info.fato,40,yy+52,580,34);
+  x.textAlign='center';x.fillStyle='#8affd6';x.font='600 26px "Baloo 2",sans-serif';
+  x.fillText('⬇ Olhe para baixo para continuar',330,440);panel3D.tex.needsUpdate=true;}
+
+function forwardY(){return new THREE.Vector3(0,0,-1).applyQuaternion(rig.quaternion).y;}
+function updateGaze(dt){
+  rig.updateMatrixWorld();const fy=forwardY();
+  if(cardOpen){ret3D.visible=false;
+    if(fy<-0.5){downT+=dt;if(downT>0.8){closeCard();downT=0;}}else downT=0;return;}
+  // pad IR/PARAR (VR)
+  if(state.vr){raycaster.setFromCamera({x:0,y:0},camera);
+    const ph=raycaster.intersectObject(padMesh,false);
+    if(ph.length){hovered='__pad';dwell+=dt;retFill.scale.setScalar(.001+clamp(dwell/0.8,0,1));
+      if(dwell>=0.8){state.cruise=!state.cruise;drawPad3D();dwell=-1;sfx('ping');}return;}
+    if(fy<-0.9){downT+=dt;if(downT>1.4){exitVR();downT=0;}return;}else downT=0;}
+  raycaster.setFromCamera({x:0,y:0},camera);
+  const hits=raycaster.intersectObjects(selectable,false);
+  const info=hits.length?hits[0].object.userData.info:null;
+  if(info){if(hovered!==info.id){hovered=info.id;dwell=0;}dwell+=dt;
+    const pr=clamp(dwell/OPEN,0,1);retFill.scale.setScalar(.001+pr);
+    retFill.material.color.setHex(pr>=1?0x8affd6:0xffdd00);
+    if(!state.vr)domRing.style.strokeDashoffset=110*(1-pr);
+    if(dwell>=HL&&dwell<HL+dt){sfx('ping');hudHint='Continue olhando… ✨';}
+    if(dwell>=OPEN)openCard(hits[0].object.userData.info);
+  }else{hovered=null;dwell=0;retFill.scale.setScalar(.001);
+    if(!state.vr)domRing.style.strokeDashoffset=110;hudHint='Centralize a ⭐ numa estrutura';}
+}
+let moved=false;dom.addEventListener('pointerdown',()=>moved=false);
+dom.addEventListener('pointermove',()=>moved=true);
+dom.addEventListener('click',()=>{if(tour.active){stopTour();return;}if(moved||cardOpen)return;
+  raycaster.setFromCamera({x:0,y:0},camera);const h=raycaster.intersectObjects(selectable,false);
+  if(h.length)openCard(h[0].object.userData.info);});
+
+function openCard(info){cardOpen=true;dwell=0;retFill.scale.setScalar(.001);state.cruise=false;
+  vel.multiplyScalar(0.2);
+  const o=info;speak((state.modo==='kid'?o.kid:o.sci)+' '+o.fato,o.id);
+  if(!state.explored[state.mundo].has(o.id)){state.explored[state.mundo].add(o.id);sfx('pling');}
+  updateStars();
+  if(state.vr){drawPanel3D(o);panel3D.mesh.visible=true;drawPad3D();}
+  else{$('#cE').textContent=o.emoji;$('#cN').textContent=state.modo==='kid'?o.apelido:o.nome;
+    $('#cEn').textContent=o.nome+' · '+o.en;$('#cF').textContent=state.modo==='kid'?o.kid:o.sci;
+    $('#cFa').textContent='💡 '+o.fato;$('#card').classList.add('show');}}
+function closeCard(){cardOpen=false;panel3D.mesh.visible=false;$('#card').classList.remove('show');
+  speechSynthesis.cancel();sfx('whoosh');}
+$('#cClose').onclick=closeCard;
+
+/* ============ ÁUDIO ============ */
+let actx,mg;
+function initAudio(){if(actx)return;actx=new(window.AudioContext||window.webkitAudioContext)();
+  mg=actx.createGain();mg.gain.value=.05;mg.connect(actx.destination);
+  [196,261.6,329.6].forEach((f,i)=>{const o=actx.createOscillator();o.type='sine';o.frequency.value=f;
+    const g=actx.createGain();g.gain.value=.3;const l=actx.createOscillator();l.frequency.value=.07+i*.02;
+    const lg=actx.createGain();lg.gain.value=.22;l.connect(lg);lg.connect(g.gain);o.connect(g);g.connect(mg);o.start();l.start();});}
+function sfx(k){if(!state.som||!actx)return;const o=actx.createOscillator(),g=actx.createGain();
+  o.connect(g);g.connect(actx.destination);const t=actx.currentTime;
+  if(k==='pling'){o.frequency.setValueAtTime(880,t);o.frequency.exponentialRampToValueAtTime(1760,t+.15);}
+  else if(k==='ping'){o.type='triangle';o.frequency.setValueAtTime(620,t);}
+  else{o.frequency.setValueAtTime(320,t);o.frequency.exponentialRampToValueAtTime(120,t+.3);}
+  g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.start(t);o.stop(t+.32);}
+let ptVoice=null;function pickVoice(){const v=speechSynthesis.getVoices();
+  ptVoice=v.find(x=>/pt-BR/i.test(x.lang))||v.find(x=>/pt/i.test(x.lang))||v[0];}
+speechSynthesis.onvoiceschanged=pickVoice;pickVoice();
+function speak(t,id){if(!state.som||!('speechSynthesis'in window))return;speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);if(ptVoice)u.voice=ptVoice;u.lang='pt-BR';u.rate=1.02;
+  u.pitch=state.modo==='kid'?1.25:1;speechSynthesis.speak(u);}
+
+/* ============ VR distorção ============ */
+let rtL,rtR;
+function makeRT(){const dpr=Math.min(devicePixelRatio,1.5);
+  const w=Math.min(Math.floor(innerWidth/2*dpr),1024),h=Math.min(Math.floor(innerHeight*dpr),1600);
+  return new THREE.WebGLRenderTarget(Math.max(w,256),Math.max(h,256),{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});}
+const distScene=new THREE.Scene(),distCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+const distMat=new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},k:{value:new THREE.Vector2(.22,.24)}},
+  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`uniform sampler2D tDiffuse;uniform vec2 k;varying vec2 vUv;void main(){vec2 c=vUv-.5;
+    float r2=dot(c,c);float f=1.+r2*(k.x+k.y*r2);vec2 uv=.5+c*f;
+    if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}gl_FragColor=texture2D(tDiffuse,uv);}`});
+distScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),distMat));
+
+function enterVR(){state.vr=true;document.body.classList.add('vr');
+  ret3D.visible=true;hud3D.mesh.visible=true;pad3D.mesh.visible=true;drawPad3D();
+  requestMotion();initAudio();if(actx&&actx.state==='suspended')actx.resume();
+  if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
+  if(!rtL){rtL=makeRT();rtR=makeRT();}onResize();}
+function exitVR(){state.vr=false;document.body.classList.remove('vr');state.cruise=false;
+  ret3D.visible=false;hud3D.mesh.visible=false;pad3D.mesh.visible=false;panel3D.mesh.visible=false;cardOpen=false;
+  if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});onResize();}
+
+/* ============ DESTAQUES (marcadores) ============ */
+function ringTexture(){const s=128,c=cv(s),x=c.getContext('2d');
+  const g=x.createRadialGradient(s/2,s/2,s*0.30,s/2,s/2,s*0.5);
+  g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(.62,'rgba(255,255,255,0)');
+  g.addColorStop(.78,'rgba(255,255,255,.95)');g.addColorStop(1,'rgba(255,255,255,0)');
+  x.fillStyle=g;x.fillRect(0,0,s,s);return new THREE.CanvasTexture(c);}
+const ringTex=ringTexture();
+const markerGroup=new THREE.Group();scene.add(markerGroup);let markers=[];
+function clearMarkers(){markers.forEach(m=>{markerGroup.remove(m.sprite);if(m.sprite.material)m.sprite.material.dispose();});markers=[];}
+function buildMarkers(){clearMarkers();const seen=new Set(),sc=new THREE.Vector3();
+  selectable.forEach(mesh=>{const id=mesh.userData.info.id;if(seen.has(id))return;seen.add(id);
+    if(!mesh.geometry.boundingSphere)mesh.geometry.computeBoundingSphere();
+    mesh.getWorldScale(sc);const r=mesh.geometry.boundingSphere.radius*Math.max(sc.x,sc.y,sc.z);
+    const size=clamp(r*2.3,2.6,9);
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTex,color:0xffdd44,transparent:true,
+      opacity:.8,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending}));
+    sp.scale.setScalar(size);sp.renderOrder=990;markerGroup.add(sp);
+    markers.push({id,mesh,sprite:sp,size,radius:r});});}
+const _mp=new THREE.Vector3();
+function updateMarkers(now){const done=state.explored[state.mundo];
+  for(const mk of markers){mk.mesh.getWorldPosition(_mp);mk.sprite.position.copy(_mp);
+    if(done&&done.has(mk.id)){mk.sprite.material.color.setHex(0x40e8a8);mk.sprite.material.opacity=.5;
+      mk.sprite.scale.setScalar(mk.size*0.6);}
+    else{const p=.5+.5*Math.sin(now*0.004);mk.sprite.material.color.setHex(0xffe14a);
+      mk.sprite.material.opacity=.55+.4*p;mk.sprite.scale.setScalar(mk.size*(1+0.14*p));}}}
+
+/* ============ PASSEIO GUIADO ============ */
+const tour={active:false,idx:0,phase:'travel',t:0,stops:[],fromPos:new THREE.Vector3(),
+  fromQuat:new THREE.Quaternion(),toPos:new THREE.Vector3(),toQuat:new THREE.Quaternion(),lookAt:new THREE.Vector3()};
+const easeIO=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function quatLookAt(from,to){const d=to.clone().sub(from);if(d.lengthSq()<1e-6)d.set(0,0,-1);d.normalize();
+  return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),d);}
+function buildTourStops(){const st=[{overview:true}];
+  markers.forEach(mk=>st.push({id:mk.id,mesh:mk.mesh,radius:mk.radius,info:mk.mesh.userData.info}));
+  st.push({overview:true,end:true});return st;}
+const _tp=new THREE.Vector3();
+function computeStopTarget(stop){
+  tour.fromPos.copy(rig.position);tour.fromQuat.copy(rig.quaternion);
+  if(stop.overview){tour.lookAt.set(0,0,0);
+    tour.toPos.set(0.35,0.4,1).normalize().multiplyScalar(worldRadius*0.85);}
+  else{stop.mesh.getWorldPosition(_tp);tour.lookAt.copy(_tp);
+    const half=THREE.MathUtils.degToRad(camera.fov/2);
+    let dist=clamp((stop.radius/Math.tan(half))*1.7,stop.radius+3,worldRadius*0.88);
+    let dir=_tp.clone();if(dir.lengthSq()<0.02)dir.set(0.3,0.2,1);dir.normalize();
+    tour.toPos.copy(_tp).add(dir.multiplyScalar(dist)).add(new THREE.Vector3(0,stop.radius*0.35,0));}
+  tour.toQuat.copy(quatLookAt(tour.toPos,tour.lookAt));}
+function startTour(){if(!state.mundo)return;tour.active=true;tour.idx=0;tour.phase='travel';tour.t=0;downT=0;
+  tour.stops=buildTourStops();document.body.classList.add('tour');$('#tourHint').style.display='block';
+  state.cruise=false;vel.set(0,0,0);computeStopTarget(tour.stops[0]);sfx('ping');
+  speak('Passeio guiado. Relaxe e observe cada estrutura.','tour');}
+function stopTour(){if(!tour.active)return;tour.active=false;document.body.classList.remove('tour');
+  $('#tourHint').style.display='none';vel.set(0,0,0);
+  const e=new THREE.Euler().setFromQuaternion(rig.quaternion,'YXZ');yaw=e.y;pitch=clamp(e.x,-1.4,1.4);
+  speechSynthesis.cancel();}
+function updateTour(dt,now){
+  if(state.vr&&deviceQuat){const hy=new THREE.Vector3(0,0,-1).applyQuaternion(deviceQuat).y;
+    if(hy<-0.9){downT+=dt;if(downT>1.2){stopTour();return;}}else downT=0;}
+  const s=tour.stops[tour.idx];
+  if(tour.phase==='travel'){tour.t+=dt/2.8;const k=easeIO(clamp(tour.t,0,1));
+    rig.position.lerpVectors(tour.fromPos,tour.toPos,k);
+    rig.quaternion.copy(tour.fromQuat).slerp(tour.toQuat,k);
+    if(tour.t>=1){tour.phase='dwell';tour.t=0;
+      if(s.overview)speak(s.end?'Fim do passeio. Agora explore você mesmo!':'Veja o panorama completo do que vamos explorar.','tour');
+      else{if(!state.explored[state.mundo].has(s.id)){state.explored[state.mundo].add(s.id);sfx('pling');updateStars();}
+        speak((state.modo==='kid'?s.info.apelido+'. '+s.info.kid:s.info.nome+'. '+s.info.sci)+' '+s.info.fato,s.id);}}}
+  else{tour.t+=dt;const rel=rig.position.clone().sub(tour.lookAt);
+    rel.applyAxisAngle(new THREE.Vector3(0,1,0),0.14*dt);rig.position.copy(tour.lookAt).add(rel);
+    rig.quaternion.copy(quatLookAt(rig.position,tour.lookAt));
+    const hold=s.overview?4:6.5;
+    if(tour.t>=hold){tour.idx++;if(tour.idx>=tour.stops.length){stopTour();return;}
+      tour.phase='travel';tour.t=0;computeStopTarget(tour.stops[tour.idx]);}}}
+addEventListener('keydown',e=>{if(tour.active&&['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape'].includes(e.code))stopTour();});
+
+/* ============ UI ============ */
+document.querySelectorAll('.world').forEach(el=>el.onclick=()=>{
+  state.started=true;requestMotion();initAudio();if(actx&&actx.state==='suspended')actx.resume();
+  loadWorld(el.dataset.m);$('#start').classList.remove('show');
+  if(state.guidedStart)startTour();});
+$('#btnWorlds').onclick=()=>{state.cruise=false;stopTour();$('#start').classList.add('show');};
+$('#btnVR').onclick=enterVR;
+$('#btnTour').onclick=()=>{if(tour.active)stopTour();else if(state.mundo)startTour();};
+$('#guidedToggle').onclick=()=>{state.guidedStart=!state.guidedStart;
+  $('#guidedToggle').textContent='🎬 Passeio guiado: '+(state.guidedStart?'Ligado':'Desligado');};
+$('#ageBtn').onclick=()=>{state.modo=state.modo==='kid'?'sci':'kid';
+  $('#ageBtn').textContent=state.modo==='kid'?'🌱 Modo: Explorador':'🔬 Modo: Cientista';};
+let clicks=0,ct=null;$('#logo').onclick=()=>{clicks++;clearTimeout(ct);ct=setTimeout(()=>clicks=0,1000);};
+
+/* ============ LOOP ============ */
+let last=performance.now(),hudAcc=0,tsim=0;
+function tick(now){const dt=Math.min((now-last)/1000,0.05);last=now;tsim+=dt;
+  // orientação (desativada durante o passeio guiado)
+  if(!tour.active){if(useDevice&&deviceQuat)rig.quaternion.copy(deviceQuat);else rig.rotation.set(pitch,yaw,0,'YXZ');}
+  // movimento
+  if(tour.active){updateTour(dt,now);}
+  else if(!state.started){/* menu */}
+  else{
+    readKeys();
+    let f=input.fwd, s=input.strafe, u=input.up;
+    if(state.vr&&state.cruise)f=1;                       // cruzeiro no VR
+    const look=new THREE.Vector3(0,0,-1).applyQuaternion(rig.quaternion);
+    const right=new THREE.Vector3(1,0,0).applyQuaternion(rig.quaternion);
+    const desired=new THREE.Vector3();
+    desired.addScaledVector(look,f).addScaledVector(right,s).addScaledVector(new THREE.Vector3(0,1,0),u);
+    if(desired.lengthSq()>0)desired.normalize().multiplyScalar(MAXSPEED);
+    vel.lerp(desired,1-Math.pow(0.0006,dt));            // aceleração suave
+    rig.position.addScaledVector(vel,dt);
+    const d=rig.position.length();
+    if(d>worldRadius){rig.position.multiplyScalar(worldRadius/d);
+      const n=rig.position.clone().normalize();vel.addScaledVector(n,-vel.dot(n));}
+  }
+  // animações
+  if(modeGroup&&!tour.active)modeGroup.children.forEach(o=>{if(o.userData.orbit){const ob=o.userData.orbit;ob.a+=dt*ob.sp;
+    o.position.set(ob.bx+Math.cos(ob.a)*ob.r,Math.sin(ob.a*2)*3,ob.bz+Math.sin(ob.a)*ob.r);}
+    if(o.userData.flow){o.position.x-=dt*6;if(o.position.x<-95)o.position.x=95;o.rotation.y+=dt*.5;}});
+  if(dust){const p=dust.geometry.attributes.position.array;for(let i=0;i<p.length;i++){p[i]+=dustVel[i];
+    if(Math.abs(p[i])>95)dustVel[i]*=-1;}dust.geometry.attributes.position.needsUpdate=true;}
+  // HUD velocidade (não-VR)
+  $('#speedfill')&&($('#speedfill').style.width=Math.round(vel.length()/MAXSPEED*100)+'%');
+  if(selectable.length){let best=null,bd=1e9,cp=new THREE.Vector3();
+    selectable.forEach(o=>{o.getWorldPosition(cp);const dd=cp.distanceTo(rig.position);if(dd<bd){bd=dd;best=o;}});
+    if(best)$('#alvoNome').textContent=(state.modo==='kid'?best.userData.info.apelido:best.userData.info.nome);}
+  if(!tour.active)updateGaze(dt);else ret3D.visible=false;
+  updateMarkers(now);
+  hudAcc+=dt;if(hudAcc>.25){hudAcc=0;if(state.vr)drawHud3D();}
+  render();requestAnimationFrame(tick);
+}
+function render(){
+  if(state.vr){const w=innerWidth,h=innerHeight,e=state.iod*10;
+    camL.position.set(-e,0,0);camR.position.set(e,0,0);
+    renderer.setRenderTarget(rtL);renderer.clear();renderer.render(scene,camL);
+    renderer.setRenderTarget(rtR);renderer.clear();renderer.render(scene,camR);
+    renderer.setRenderTarget(null);renderer.setScissorTest(true);
+    distMat.uniforms.tDiffuse.value=rtL.texture;renderer.setViewport(0,0,w/2,h);renderer.setScissor(0,0,w/2,h);renderer.render(distScene,distCam);
+    distMat.uniforms.tDiffuse.value=rtR.texture;renderer.setViewport(w/2,0,w/2,h);renderer.setScissor(w/2,0,w/2,h);renderer.render(distScene,distCam);
+    renderer.setScissorTest(false);
+  }else renderer.render(scene,camera);}
+function onResize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+  const a=(w/2)/h;camL.aspect=a;camR.aspect=a;camL.updateProjectionMatrix();camR.updateProjectionMatrix();
+  if(state.vr&&rtL){rtL.dispose();rtR.dispose();rtL=makeRT();rtR=makeRT();}}
+addEventListener('resize',onResize);onResize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
